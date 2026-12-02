@@ -1,3 +1,4 @@
+import json
 from datetime import date, time
 from secrets import token_hex
 
@@ -12,13 +13,22 @@ from .models import Event, LiveQuestion, Participant, ParticipantAnswer, Prepare
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 SESSION_COOKIE = "dc_user_id"
 
+SURVEY_TOPICS = [
+    "Цифровые валюты центральных банков",
+    "Критпоактивы",
+    "Токенизация и программируемые финансы",
+    "Безопасность и доверенная инфраструктура",
+    "ИИ на финансовом рынке",
+    "Платежные технологии",
+]
+
 DIGEST_QUESTIONS = [
-    "Какие темы дайджеста наиболее интересны лично Вам?",
-    "Какая тема за III квартал 2027 года, на Ваш взгляд, сильнее всего повлияет на индустрию в ближайший год?",
-    "Была полезной для Вас сегодняшняя дайджест-сессия?",
-    "Хотели бы Вы, чтобы такие дайджест-сессии проводились регулярно?",
-    "Какие новые темы и спикеров Вы бы хотели видеть на следующей дайджест-сессии?",
-    "Что бы Вы добавили или изменили в формате?",
+    {"text": "Какие темы дайджеста наиболее интересны для вас?", "description": "Можно выбрать несколько вариантов", "question_type": "multiple_choice", "options": SURVEY_TOPICS, "is_required": True},
+    {"text": "Какая из тем, на ваш взгляд, окажет наибольшее влияние на индустрию в ближайшие годы?", "description": "Один вариант ответа", "question_type": "single_choice", "options": SURVEY_TOPICS, "is_required": True},
+    {"text": "Насколько полезной для вас была дайджест-сессия 27 ноября?", "description": "Один вариант ответа", "question_type": "single_choice", "options": ["Очень полезной", "Скорее полезной", "Скорее не полезной", "Не полезной", "Не участвовал(а) в сессии, но ознакомился(ась) с материалами"], "is_required": True},
+    {"text": "Какие темы вы хотели бы обсудить на следующей дайджест-сессии?", "description": "Короткий ответ", "question_type": "text", "options": [], "is_required": True},
+    {"text": "Каких экспертов или представителей каких организаций вы хотели бы видеть среди спикеров?", "description": "Короткий ответ", "question_type": "text", "options": [], "is_required": True},
+    {"text": "Что стоит сохранить, добавить или изменить в формате дайджест-сессии?", "description": "Короткий ответ", "question_type": "text", "options": [], "is_required": False},
 ]
 
 
@@ -99,8 +109,7 @@ def seed_data(db: Session) -> None:
         )
         db.add(event)
         db.flush()
-        for index, text in enumerate(DIGEST_QUESTIONS, start=1):
-            db.add(PreparedQuestion(event_id=event.id, text=text, order_index=index, is_active=True))
+        add_digest_questions(db, event.id)
     else:
         event.title = "Пульс финтех-инноваций"
         event.description = "Дайджест-сессия о трендах, кейсах и практических выводах для команды."
@@ -108,7 +117,7 @@ def seed_data(db: Session) -> None:
         event.start_time = time(11, 0)
         event.location = "г. Москва, ул. Б. Татарская, д. 11А"
         current_questions = [
-            question.text
+            question_signature(question)
             for question in db.query(PreparedQuestion)
             .filter(PreparedQuestion.event_id == event.id)
             .order_by(PreparedQuestion.order_index, PreparedQuestion.id)
@@ -116,8 +125,7 @@ def seed_data(db: Session) -> None:
         ]
         if current_questions != DIGEST_QUESTIONS:
             reset_event_data(db, event.id)
-            for index, text in enumerate(DIGEST_QUESTIONS, start=1):
-                db.add(PreparedQuestion(event_id=event.id, text=text, order_index=index, is_active=True))
+            add_digest_questions(db, event.id)
     db.commit()
 
 
@@ -131,12 +139,28 @@ def reset_event_data(db: Session, event_id: int) -> None:
     db.query(PreparedQuestion).filter(PreparedQuestion.event_id == event_id).delete(synchronize_session=False)
 
 
+def add_digest_questions(db: Session, event_id: int) -> None:
+    for index, question in enumerate(DIGEST_QUESTIONS, start=1):
+        db.add(PreparedQuestion(event_id=event_id, text=question["text"], description=question["description"], question_type=question["question_type"], options_json=json.dumps(question["options"], ensure_ascii=False), is_required=question["is_required"], order_index=index, is_active=True))
+
+
+def question_signature(question: PreparedQuestion) -> dict:
+    return {"text": question.text, "description": question.description or "", "question_type": question.question_type, "options": json.loads(question.options_json or "[]"), "is_required": question.is_required}
+
+
 def ensure_schema() -> None:
     inspector = inspect(engine)
     participant_columns = {column["name"] for column in inspector.get_columns("participants")}
     with engine.begin() as connection:
         if "email" not in participant_columns:
             connection.execute(text("ALTER TABLE participants ADD COLUMN email VARCHAR(255)"))
+        prepared_question_columns = {column["name"] for column in inspector.get_columns("prepared_questions")}
+        if "question_type" not in prepared_question_columns:
+            connection.execute(text("ALTER TABLE prepared_questions ADD COLUMN question_type VARCHAR(32) NOT NULL DEFAULT 'text'"))
+        if "options_json" not in prepared_question_columns:
+            connection.execute(text("ALTER TABLE prepared_questions ADD COLUMN options_json TEXT NOT NULL DEFAULT '[]'"))
+        if "is_required" not in prepared_question_columns:
+            connection.execute(text("ALTER TABLE prepared_questions ADD COLUMN is_required BOOLEAN NOT NULL DEFAULT 0"))
         connection.execute(
             text("CREATE UNIQUE INDEX IF NOT EXISTS uq_participant_event_email ON participants (event_id, email)")
         )

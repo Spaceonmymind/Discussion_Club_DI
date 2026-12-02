@@ -50,6 +50,9 @@ class PreparedQuestion(Base, TimestampMixin):
     event_id = Column(Integer, ForeignKey("events.id"), nullable=False)
     text = Column(Text, nullable=False)
     description = Column(Text, default="")
+    question_type = Column(String(32), default="text", nullable=False)
+    options_json = Column(Text, default="[]", nullable=False)
+    is_required = Column(Boolean, default=False, nullable=False)
     order_index = Column(Integer, default=0)
     is_active = Column(Boolean, default=True)
 

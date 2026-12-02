@@ -430,6 +430,15 @@ textarea {
 
 .check input { width: auto; }
 
+.choice-list {
+    display: grid;
+    gap: 2px;
+}
+
+.choice-list .check { margin: 4px 0; }
+
+.required { color: var(--green); }
+
 .opt-in-check {
     width: max-content;
     max-width: 100%;

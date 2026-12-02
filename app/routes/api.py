@@ -1,3 +1,4 @@
+import json
 from datetime import date, time
 from secrets import token_urlsafe
 from typing import Optional
@@ -51,6 +52,9 @@ def prepared_to_dict(question: PreparedQuestion, answer_text: Optional[str] = No
         "event_id": question.event_id,
         "text": question.text,
         "description": question.description,
+        "question_type": question.question_type,
+        "options": json.loads(question.options_json or "[]"),
+        "is_required": question.is_required,
         "order_index": question.order_index,
         "is_active": question.is_active,
     }
